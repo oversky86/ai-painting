@@ -21,6 +21,15 @@ function validEmail(value: unknown): string {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ? email : "";
 }
 
+/** Later previews may only continue from a painting this shop already stored. */
+function previousPaintingUrl(value: unknown, shop: string): string {
+  const url = typeof value === "string" ? value.trim() : "";
+  const path = privateStoragePathFromUrl(url);
+  if (!path || path.includes("..") || path.includes("\\") || path.startsWith("/")) return "";
+  if (!path.startsWith(`paintings/${shop}/`)) return "";
+  return url;
+}
+
 async function emailUnlocked(request: Request, visitorKey: unknown, suppliedEmail: unknown): Promise<boolean> {
   if (getCustomerIdFromProxy(request)) return true;
   if (validEmail(suppliedEmail)) return true;
@@ -58,7 +67,7 @@ export async function action({ request }: ActionFunctionArgs) {
 
   let rateLimit: RateLimitResult | null = null;
   try {
-    const { photo_url, style, keywords, generate, visitor_key, contact_email } = await request.json();
+    const { photo_url, style, keywords, generate, visitor_key, contact_email, source_preview_url } = await request.json();
 
     if (!photo_url || !style) {
       return withCors(Response.json(
@@ -105,12 +114,13 @@ export async function action({ request }: ActionFunctionArgs) {
       userPrompt,
       await loadStylePromptOverrides(shop),
     );
+    const inputUrl = previousPaintingUrl(source_preview_url, shop) || photo_url;
 
     // Real Replicate mode: create prediction + async polling via job-status
     if (generate) {
       const { createPrediction } = await import("../utils/replicate.server");
-      const privatePath = privateStoragePathFromUrl(photo_url);
-      const processingUrl = privatePath ? await createPrivateImageUrl(privatePath) : photo_url;
+      const privatePath = privateStoragePathFromUrl(inputUrl);
+      const processingUrl = privatePath ? await createPrivateImageUrl(privatePath) : inputUrl;
       const prediction = await createPrediction(processingUrl, prompt);
 
       await createJob({
@@ -142,7 +152,7 @@ export async function action({ request }: ActionFunctionArgs) {
       prompt,
       status: "completed",
       replicateId: null,
-      resultUrl: photo_url,
+      resultUrl: inputUrl,
     });
 
     return withCors(Response.json({
