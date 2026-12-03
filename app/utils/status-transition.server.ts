@@ -2,6 +2,7 @@ import { canTransition, type BusinessStatus } from "./business-status.server";
 import {
   getOrderBusinessStatus,
   setOrderBusinessStatus,
+  type CustomerActionDetails,
 } from "./shopify-order.server";
 import {
   applySupplierTransition,
@@ -42,6 +43,7 @@ export async function runTransition<T = undefined>(input: {
   current: BusinessStatus;
   next: BusinessStatus;
   bundle: TransitionBundle;
+  customerAction?: CustomerActionDetails | null;
   /** Shopify work that cannot sit inside the database transaction. */
   apply?: () => Promise<T>;
   /** The Shopify side effect cannot be undone. Keep the database row if it succeeded. */
@@ -103,6 +105,7 @@ export async function runTransition<T = undefined>(input: {
         ? String(input.bundle.portrait.versionNumber)
         : null,
       current,
+      input.customerAction || null,
     );
   } catch (err) {
     console.error("[transition] metafield write failed", ownerId, next, err);

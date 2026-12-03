@@ -270,6 +270,7 @@ export async function loadOrderLinkSnapshot(
       modificationCount: 0,
       versions: [],
       modificationRequests: [],
+      customerAction: null,
     },
   };
   return { snapshot, version };
