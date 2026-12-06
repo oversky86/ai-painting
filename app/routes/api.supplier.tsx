@@ -285,20 +285,6 @@ export const action = async ({ request }: ActionFunctionArgs) => {
         trackingNumber: tracking.number,
         trackingUrl: tracking.url,
         statusEnteredAt: statusEnteredAt(trail, businessStatus, shopifyOrder.createdAt),
-        customerAction: (() => {
-          if (businessStatus !== "customer_action_required") return null;
-          const event = [...trail]
-            .reverse()
-            .find((item) => item.to_status === "customer_action_required");
-          const type = event?.detail?.actionType;
-          const message = event?.detail?.message;
-          if (
-            !event ||
-            (type !== "clarification_required" && type !== "request_rejected") ||
-            typeof message !== "string"
-          ) return null;
-          return { type, message, requestedAt: event.occurred_at };
-        })(),
         events: trail.map((event) => {
           const version = progress.versions.find((item) => item.id === event.portrait_version_id);
           const request = progress.requests.find((item) => item.id === event.modification_request_id);
@@ -320,10 +306,6 @@ export const action = async ({ request }: ActionFunctionArgs) => {
             trackingCompany: typeof detail.trackingCompany === "string" ? detail.trackingCompany : null,
             trackingNumber: typeof detail.trackingNumber === "string" ? detail.trackingNumber : null,
             imageUrl: version ? urls.get(version.image_path) || null : null,
-            customerActionType:
-              typeof detail.actionType === "string" ? detail.actionType : null,
-            customerActionMessage:
-              typeof detail.message === "string" ? detail.message : null,
             gap: detail.gap === true,
           };
         }),
@@ -440,57 +422,6 @@ export const action = async ({ request }: ActionFunctionArgs) => {
       ok: true,
       businessStatus: "portrait_review",
       versionNumber: nextVersion,
-    });
-  }
-
-  if (actionType === "request_customer_action") {
-    const actionTypeValue = String(body.customerActionType || "");
-    const message = String(body.message || "").trim();
-    if (
-      actionTypeValue !== "clarification_required" &&
-      actionTypeValue !== "request_rejected"
-    ) {
-      return json({ ok: false, error: "customerActionType is invalid" }, 400);
-    }
-    if (!message) {
-      return json({ ok: false, error: "A message to the customer is required" }, 400);
-    }
-
-    const gate = await loadWritableGate();
-    if (gate instanceof Response) return gate;
-    if (gate.businessStatus !== "supplier_modification") {
-      return json(
-        { ok: false, error: "Only a customer modification request can be returned" },
-        409,
-      );
-    }
-    const index = await loadIndex(gate);
-    const requestedAt = new Date().toISOString();
-    const customerAction = {
-      type: actionTypeValue,
-      message: message.slice(0, 2000),
-      requestedAt,
-    } as const;
-    const outcome = await runTransition({
-      admin,
-      ownerId,
-      index,
-      current: "supplier_modification",
-      next: "customer_action_required",
-      customerAction,
-      bundle: {
-        actor: "supplier",
-        detail: {
-          actionType: customerAction.type,
-          message: customerAction.message,
-        },
-      },
-    });
-    if (!outcome.ok) return json({ ok: false, error: outcome.error }, outcome.status);
-    return json({
-      ok: true,
-      businessStatus: "customer_action_required",
-      customerAction,
     });
   }
 

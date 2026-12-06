@@ -2,7 +2,6 @@ export const BUSINESS_STATUSES = [
   "order_placed",
   "portrait_review",
   "supplier_modification",
-  "customer_action_required",
   "prepare_shipment",
   "shipped",
   "delivered",
@@ -14,8 +13,7 @@ export type BusinessStatus = (typeof BUSINESS_STATUSES)[number];
 const ALLOWED_TRANSITIONS: Record<BusinessStatus, BusinessStatus[]> = {
   order_placed: ["portrait_review"],
   portrait_review: ["prepare_shipment", "supplier_modification"],
-  supplier_modification: ["portrait_review", "customer_action_required"],
-  customer_action_required: ["supplier_modification", "prepare_shipment"],
+  supplier_modification: ["portrait_review"],
   prepare_shipment: ["shipped"],
   shipped: ["delivered"],
   delivered: ["archived"],

@@ -549,62 +549,6 @@ function reviewDueAt(): string {
   return new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
 }
 
-const customerActionDefinitionsReady = new Set<string>();
-
-async function ensureCustomerActionDefinitions(
-  admin: AdminClient,
-  shop: string,
-): Promise<void> {
-  if (customerActionDefinitionsReady.has(shop)) return;
-  const fields = [
-    { key: "customer_action_type", name: "Customer action type", type: "single_line_text_field" },
-    { key: "customer_action_message", name: "Customer action message", type: "multi_line_text_field" },
-    { key: "customer_action_requested_at", name: "Customer action requested at", type: "date_time" },
-  ];
-  for (const field of fields) {
-    const found = await admin.graphql(
-      `#graphql
-      query FindCustomerActionDef($key: String!) {
-        metafieldDefinitions(first: 1, ownerType: ORDER, namespace: "custom", key: $key) {
-          nodes { id }
-        }
-      }`,
-      { variables: { key: field.key } },
-    );
-    const foundJson = await found.json();
-    if (foundJson?.data?.metafieldDefinitions?.nodes?.[0]?.id) continue;
-    const created = await admin.graphql(
-      `#graphql
-      mutation CreateCustomerActionDef($definition: MetafieldDefinitionInput!) {
-        metafieldDefinitionCreate(definition: $definition) {
-          createdDefinition { id }
-          userErrors { message code }
-        }
-      }`,
-      {
-        variables: {
-          definition: {
-            name: field.name,
-            namespace: "custom",
-            key: field.key,
-            type: field.type,
-            ownerType: "ORDER",
-          },
-        },
-      },
-    );
-    const createdJson = await created.json();
-    const errors = createdJson?.data?.metafieldDefinitionCreate?.userErrors || [];
-    const duplicate = errors.some(
-      (error: { code?: string }) => error.code === "TAKEN" || error.code === "DUPLICATE",
-    );
-    if ((firstGraphqlMessage(createdJson) || errors.length) && !duplicate) {
-      throw new Error(firstGraphqlMessage(createdJson) || errors[0]?.message || `Could not create ${field.key}`);
-    }
-  }
-  customerActionDefinitionsReady.add(shop);
-}
-
 async function setReviewWaitingTag(
   admin: AdminClient,
   orderGid: string,
@@ -645,7 +589,6 @@ async function writeOrderBusinessStatus(
   reviewLink: string | null,
   portraitVersion: string | null,
   startReviewSchedule: boolean,
-  customerAction: CustomerActionDetails | null,
 ): Promise<void> {
   const metafields = [
     {
@@ -692,31 +635,6 @@ async function writeOrderBusinessStatus(
             key: "review_sent_count",
             type: "single_line_text_field",
             value: "0",
-          },
-        ]
-      : []),
-    ...(customerAction
-      ? [
-          {
-            ownerId: orderGid,
-            namespace: "custom",
-            key: "customer_action_type",
-            type: "single_line_text_field",
-            value: customerAction.type,
-          },
-          {
-            ownerId: orderGid,
-            namespace: "custom",
-            key: "customer_action_message",
-            type: "multi_line_text_field",
-            value: customerAction.message,
-          },
-          {
-            ownerId: orderGid,
-            namespace: "custom",
-            key: "customer_action_requested_at",
-            type: "date_time",
-            value: customerAction.requestedAt,
           },
         ]
       : []),
@@ -825,12 +743,6 @@ export async function ensureBusinessStatusChoices(
   return { ok: true, message: "business_status choices updated" };
 }
 
-export type CustomerActionDetails = {
-  type: "clarification_required" | "request_rejected";
-  message: string;
-  requestedAt: string;
-};
-
 export async function setOrderBusinessStatus(
   admin: AdminClient,
   shop: string,
@@ -838,7 +750,6 @@ export async function setOrderBusinessStatus(
   status: BusinessStatus,
   portraitVersion: string | null = null,
   previousStatus: BusinessStatus | null = null,
-  customerAction: CustomerActionDetails | null = null,
 ): Promise<void> {
   const { orderReviewLinkValue } = await import("./order-link.server");
   let reviewLink: string | null = null;
@@ -852,20 +763,11 @@ export async function setOrderBusinessStatus(
   if (reviewLink) await ensureReviewLinkDefinition(admin, shop);
   if (portraitVersion) await ensurePortraitVersionDefinition(admin, shop);
   if (startReviewSchedule) await ensureReviewScheduleDefinitions(admin, shop);
-  if (customerAction) await ensureCustomerActionDefinitions(admin, shop);
   await ensureBusinessStatusChoices(admin, shop).catch((err) => {
     console.error("[shopify-order] business status choices skipped", shop, err);
   });
   const write = (link: string | null) =>
-    writeOrderBusinessStatus(
-      admin,
-      orderGid,
-      status,
-      link,
-      portraitVersion,
-      startReviewSchedule,
-      customerAction,
-    );
+    writeOrderBusinessStatus(admin, orderGid, status, link, portraitVersion, startReviewSchedule);
   try {
     await write(reviewLink);
   } catch (err) {
@@ -1296,7 +1198,7 @@ const QUEUE_TABS: Record<
     ],
   },
   waiting: {
-    statuses: ["portrait_review", "customer_action_required"],
+    statuses: ["portrait_review"],
     reverse: false,
     passes: [{ query: OPEN_WORK_QUERY, reverse: false, pages: 8 }],
   },

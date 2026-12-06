@@ -1,7 +1,6 @@
 import type { BusinessStatus } from "./business-status.server";
 import {
   getSupplierOrders,
-  listOrderStatusEventsForOrders,
   loadPortraitProgress,
   reconcileSupplierOrder,
   signedReadUrls,
@@ -18,7 +17,6 @@ export type PortraitHistory = {
     createdAt: string;
   }>;
   modificationRequests: Array<{
-    id: string;
     againstVersion: number;
     createdAt: string;
     notes: Array<{
@@ -27,11 +25,6 @@ export type PortraitHistory = {
       selection: { x: number; y: number; width: number; height: number };
     }>;
   }>;
-  customerAction: {
-    type: "clarification_required" | "request_rejected";
-    message: string;
-    requestedAt: string;
-  } | null;
 };
 
 /**
@@ -44,10 +37,9 @@ export async function buildPortraitHistories(
   orders: Array<{ shopifyOrderId: string; businessStatus: BusinessStatus }>,
 ): Promise<Map<string, PortraitHistory>> {
   const ids = orders.map((o) => o.shopifyOrderId);
-  const [indexRows, progressByOrder, eventsByOrder] = await Promise.all([
+  const [indexRows, progressByOrder] = await Promise.all([
     getSupplierOrders(shop, ids),
     loadPortraitProgress(shop, orders),
-    listOrderStatusEventsForOrders(shop, ids),
   ]);
   const statusById = new Map(orders.map((o) => [o.shopifyOrderId, o.businessStatus]));
 
@@ -67,22 +59,6 @@ export async function buildPortraitHistories(
   const result = new Map<string, PortraitHistory>();
   for (const o of orders) {
     const progress = progressByOrder.get(o.shopifyOrderId)!;
-    const customerActionEvent = [...(eventsByOrder.get(o.shopifyOrderId) || [])]
-      .reverse()
-      .find((event) => event.to_status === "customer_action_required");
-    const actionType = customerActionEvent?.detail?.actionType;
-    const actionMessage = customerActionEvent?.detail?.message;
-    const customerAction: PortraitHistory["customerAction"] =
-      o.businessStatus === "customer_action_required" &&
-      customerActionEvent &&
-      (actionType === "clarification_required" || actionType === "request_rejected") &&
-      typeof actionMessage === "string"
-        ? {
-            type: actionType,
-            message: actionMessage,
-            requestedAt: customerActionEvent.occurred_at,
-          }
-        : null;
     result.set(o.shopifyOrderId, {
       businessStatus: o.businessStatus,
       versionCount: progress.versionCount,
@@ -94,7 +70,6 @@ export async function buildPortraitHistories(
         createdAt: v.created_at,
       })),
       modificationRequests: progress.requests.map((r) => ({
-        id: r.id,
         againstVersion: r.against_version,
         createdAt: r.created_at,
         notes: r.notes.map((n) => ({
@@ -108,7 +83,6 @@ export async function buildPortraitHistories(
           },
         })),
       })),
-      customerAction,
     });
   }
   return result;
