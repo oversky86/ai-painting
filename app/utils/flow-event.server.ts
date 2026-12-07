@@ -31,6 +31,14 @@ function cleanVisitorKey(value: string): string {
   return "";
 }
 
+function allowedName(name: string): boolean {
+  if (NAMES.has(name)) return true;
+  const match = /^generate_click_([1-9]\d*)$/.exec(name);
+  if (!match) return false;
+  const attempt = Number(match[1]);
+  return attempt >= 1 && attempt <= 30 && String(attempt) === match[1];
+}
+
 function occurredAtFrom(value: FlowEventInput["occurredAt"]): Date {
   const parsed = value instanceof Date ? value : new Date(String(value || ""));
   if (Number.isNaN(parsed.getTime())) return new Date();
@@ -42,7 +50,7 @@ export async function recordFlowEvent(input: FlowEventInput): Promise<void> {
   try {
     if (!isLiveShop(input.shop)) return;
     const visitorKey = cleanVisitorKey(input.visitorKey);
-    if (!visitorKey || !NAMES.has(input.name)) return;
+    if (!visitorKey || !allowedName(input.name)) return;
     const properties = input.properties && typeof input.properties === "object" ? input.properties : undefined;
     await prisma.flowEvent.create({
       data: {
