@@ -13,6 +13,7 @@ import {
   type BusinessStatus,
 } from "../utils/business-status.server";
 import { canonicalShop } from "../utils/shops.server";
+import { recordFlowEvent } from "../utils/flow-event.server";
 import prisma from "../db.server";
 
 export const action = async ({ request }: ActionFunctionArgs) => {
@@ -182,6 +183,21 @@ export const action = async ({ request }: ActionFunctionArgs) => {
     } catch (indexError) {
       console.error("[Webhook] supplier_orders upsert failed:", indexError);
     }
+
+    const noteAttributes = (orderPayload as { note_attributes?: Array<{ name?: string; value?: string }> }).note_attributes || [];
+    const visitorAttribute = noteAttributes.find((note) => note.name === "_visitor_key" || note.name === "visitor_key");
+    await recordFlowEvent({
+      shop,
+      visitorKey: String(visitorAttribute?.value || ""),
+      name: "order_completed",
+      path: "/checkout",
+      occurredAt: orderPayload.created_at,
+      properties: {
+        orderId: shopifyOrderId,
+        email: orderPayload.email || "",
+        generationJobId: customAttrs.generation_job_id || "",
+      },
+    });
   } catch (error) {
     console.error("[Webhook] Order processing error:", error);
     return new Response("Order processing failed", { status: 500 });

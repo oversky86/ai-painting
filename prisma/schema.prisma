@@ -126,3 +126,19 @@ model FlowSession {
   @@unique([shop, visitorKey])
   @@index([updatedAt])
 }
+
+// Append-only storefront funnel. Live shop only.
+model FlowEvent {
+  id          String   @id @default(cuid())
+  shop        String
+  visitorKey  String
+  name        String
+  path        String   @default("")
+  screen      String   @default("")
+  occurredAt  DateTime
+  properties  Json?
+  receivedAt  DateTime @default(now())
+
+  @@index([shop, visitorKey, occurredAt])
+  @@index([shop, name, occurredAt])
+}
