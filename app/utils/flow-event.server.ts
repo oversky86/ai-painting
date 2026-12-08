@@ -12,7 +12,9 @@ const NAMES = new Set([
   "generate_success",
   "details_open",
   "add_to_cart",
+  "checkout_click",
   "order_completed",
+  "order_paid",
 ]);
 
 export type FlowEventInput = {
@@ -66,4 +68,61 @@ export async function recordFlowEvent(input: FlowEventInput): Promise<void> {
   } catch (error) {
     console.error("[flow-event] insert failed:", error);
   }
+}
+
+type OrderAttribute = { name?: string; value?: string };
+
+export function visitorKeyFromOrder(order: {
+  note_attributes?: OrderAttribute[];
+  line_items?: Array<{ properties?: OrderAttribute[] }>;
+}): string {
+  for (const item of order.line_items || []) {
+    for (const prop of item.properties || []) {
+      if ((prop.name === "_visitor_key" || prop.name === "visitor_key") && prop.value) {
+        return prop.value;
+      }
+    }
+  }
+  const note = (order.note_attributes || []).find(
+    (entry) => entry.name === "_visitor_key" || entry.name === "visitor_key",
+  );
+  return note?.value || "";
+}
+
+/** Record an order step after the webhook's own work. Never throws or changes the webhook result. */
+export async function recordOrderFunnelEvent(input: {
+  shop: string;
+  orderId: string;
+  email?: string | null;
+  checkoutToken?: string | null;
+  occurredAt?: string | null;
+  generationJobId?: string | null;
+  name: "order_completed" | "order_paid";
+  order: Parameters<typeof visitorKeyFromOrder>[0];
+}): Promise<void> {
+  const write = (async () => {
+    try {
+      const visitorKey = visitorKeyFromOrder(input.order);
+      if (!visitorKey) {
+        console.error(`[flow-event] ${input.name} skipped, order ${input.orderId} has no visitor key`);
+        return;
+      }
+      await recordFlowEvent({
+        shop: input.shop,
+        visitorKey,
+        name: input.name,
+        path: "/checkout",
+        occurredAt: input.occurredAt,
+        properties: {
+          orderId: input.orderId,
+          email: input.email || "",
+          checkoutToken: input.checkoutToken || "",
+          ...(input.name === "order_completed" ? { generationJobId: input.generationJobId || "" } : {}),
+        },
+      });
+    } catch (error) {
+      console.error(`[flow-event] ${input.name} failed:`, error);
+    }
+  })();
+  await Promise.race([write, new Promise((resolve) => setTimeout(resolve, 1500))]);
 }

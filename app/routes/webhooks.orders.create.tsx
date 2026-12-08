@@ -13,7 +13,7 @@ import {
   type BusinessStatus,
 } from "../utils/business-status.server";
 import { canonicalShop } from "../utils/shops.server";
-import { recordFlowEvent } from "../utils/flow-event.server";
+import { recordOrderFunnelEvent } from "../utils/flow-event.server";
 import prisma from "../db.server";
 
 export const action = async ({ request }: ActionFunctionArgs) => {
@@ -29,7 +29,9 @@ export const action = async ({ request }: ActionFunctionArgs) => {
     name?: string;
     email?: string;
     created_at?: string;
+    checkout_token?: string;
     total_price?: string;
+    note_attributes?: Array<{ name?: string; value?: string }>;
     line_items?: Array<{
       id: number;
       properties?: Array<{ name: string; value: string }>;
@@ -37,6 +39,10 @@ export const action = async ({ request }: ActionFunctionArgs) => {
   };
 
   console.log(`[Webhook] Order ${orderPayload.id} received from ${shop}`);
+
+  const shopifyOrderId = String(orderPayload.id);
+  let failure: Response | null = null;
+  let generationJobId = "";
 
   try {
     for (const item of orderPayload.line_items || []) {
@@ -65,7 +71,6 @@ export const action = async ({ request }: ActionFunctionArgs) => {
       if (Object.keys(customAttrs).length === attrKeys.length) break;
     }
 
-    const shopifyOrderId = String(orderPayload.id);
     const ownerId = `gid://shopify/Order/${shopifyOrderId}`;
     let businessStatus: BusinessStatus = "order_placed";
     let existingStatus: string | null = null;
@@ -158,50 +163,50 @@ export const action = async ({ request }: ActionFunctionArgs) => {
       if (errors?.length) {
         // A 5xx makes Shopify redeliver; the handler is safe to rerun (see existingStatus above).
         console.error(`[Webhook] metafieldsSet errors:`, errors);
-        return new Response("metafieldsSet failed", { status: 500 });
+        failure = new Response("metafieldsSet failed", { status: 500 });
+      } else {
+        console.log(
+          `[Webhook] Order ${orderPayload.id} business_status=${businessStatus}`,
+        );
       }
-      console.log(
-        `[Webhook] Order ${orderPayload.id} business_status=${businessStatus}`,
-      );
     } else {
       console.error(
         "[Webhook] No admin session — cannot set metafields; still indexing",
       );
     }
 
-    try {
-      await recordOrderPlaced({
-        shop,
-        shopifyOrderId,
-        orderName: orderPayload.name || `#${shopifyOrderId}`,
-        customerEmail: orderPayload.email || null,
-        businessStatus,
-        placedAt: orderPayload.created_at,
-        skipEvent: Boolean(existingStatus),
-        detail: { style: customAttrs.style || null },
-      });
-    } catch (indexError) {
-      console.error("[Webhook] supplier_orders upsert failed:", indexError);
+    generationJobId = customAttrs.generation_job_id || "";
+    if (!failure) {
+      try {
+        await recordOrderPlaced({
+          shop,
+          shopifyOrderId,
+          orderName: orderPayload.name || `#${shopifyOrderId}`,
+          customerEmail: orderPayload.email || null,
+          businessStatus,
+          placedAt: orderPayload.created_at,
+          skipEvent: Boolean(existingStatus),
+          detail: { style: customAttrs.style || null },
+        });
+      } catch (indexError) {
+        console.error("[Webhook] supplier_orders upsert failed:", indexError);
+      }
     }
-
-    const noteAttributes = (orderPayload as { note_attributes?: Array<{ name?: string; value?: string }> }).note_attributes || [];
-    const visitorAttribute = noteAttributes.find((note) => note.name === "_visitor_key" || note.name === "visitor_key");
-    await recordFlowEvent({
-      shop,
-      visitorKey: String(visitorAttribute?.value || ""),
-      name: "order_completed",
-      path: "/checkout",
-      occurredAt: orderPayload.created_at,
-      properties: {
-        orderId: shopifyOrderId,
-        email: orderPayload.email || "",
-        generationJobId: customAttrs.generation_job_id || "",
-      },
-    });
   } catch (error) {
     console.error("[Webhook] Order processing error:", error);
-    return new Response("Order processing failed", { status: 500 });
+    failure = new Response("Order processing failed", { status: 500 });
   }
 
-  return new Response();
+  await recordOrderFunnelEvent({
+    shop,
+    orderId: shopifyOrderId,
+    email: orderPayload.email,
+    checkoutToken: orderPayload.checkout_token,
+    occurredAt: orderPayload.created_at,
+    generationJobId,
+    name: "order_completed",
+    order: orderPayload,
+  });
+
+  return failure ?? new Response();
 };
