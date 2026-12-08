@@ -45,3 +45,8 @@ redirect_uris = [
   "https://orders.viewbrush.com/api/auth/callback",
   "https://ai-painting-account.vercel.app/api/auth/callback"
 ]
+
+[network_access]
+# Storefront calls the shop app proxy, not this host directly.
+allowed_navigation_hosts = ["orders.viewbrush.com"]
+allowed_sources = []
