@@ -8,7 +8,12 @@ import { loadOrderPortraitProgress } from "./supplier-store.server";
 import { unauthenticated } from "../shopify.server";
 
 const PURPOSE = "order_link";
-const SEVEN_DAYS_SEC = 7 * 24 * 60 * 60;
+/** Guest order links stay valid for 30 days from the moment they are signed. */
+export const ORDER_LINK_TTL_SEC = 30 * 24 * 60 * 60;
+
+export function orderLinkExp(nowMs = Date.now()): number {
+  return Math.floor(nowMs / 1000) + ORDER_LINK_TTL_SEC;
+}
 
 export type OrderLinkClaims = {
   shop: string;
@@ -135,7 +140,7 @@ export async function orderReviewLinkValue(
     orderId: orderGid,
     customerId,
     version: progress.versionCount,
-    exp: Math.floor(Date.now() / 1000) + SEVEN_DAYS_SEC,
+    exp: orderLinkExp(),
   });
 }
 
