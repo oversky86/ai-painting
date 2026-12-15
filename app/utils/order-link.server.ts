@@ -20,6 +20,7 @@ export type OrderLinkClaims = {
   orderId: string;
   customerId: string;
   purpose: typeof PURPOSE;
+  /** Portrait version when the link was signed. A newer version does not invalidate the link. */
   version: number;
   exp: number;
 };

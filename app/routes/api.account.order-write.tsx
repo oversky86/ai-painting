@@ -270,9 +270,6 @@ export const action = async ({ request }: ActionFunctionArgs) => {
     }
     const progress = await loadOrderPortraitProgress(shop, shopifyOrderId, current);
     const versionCount = progress.versionCount;
-    if (linkClaims && linkClaims.version !== versionCount) {
-      return json({ ok: false, error: "version_changed" }, 401);
-    }
     if (current === "portrait_review" && versionCount === 0) {
       return json(
         { ok: false, error: "No portrait has been uploaded for this order yet." },

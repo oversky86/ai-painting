@@ -39,9 +39,6 @@ export const action = async ({ request }: ActionFunctionArgs) => {
     if (loaded.snapshot.customerId !== claims.customerId) {
       return json({ ok: false, error: "Forbidden" }, 403);
     }
-    if (loaded.version !== claims.version) {
-      return json({ ok: false, error: "version_changed" }, 401);
-    }
     const ids = await listCustomerOrderIds(admin, claims.customerId).catch((err) => {
       console.error("[account/order-link] customer orders skipped", err);
       return [] as string[];
