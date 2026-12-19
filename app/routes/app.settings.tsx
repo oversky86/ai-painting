@@ -5,7 +5,7 @@ import { useAppBridge } from "@shopify/app-bridge-react";
 import { authenticate } from "../shopify.server";
 import { boundary } from "@shopify/shopify-app-react-router/server";
 import prisma from "../db.server";
-import { normalizeDailyPreviewLimit } from "../utils/rate-limit";
+import { DEFAULT_DAILY_LIMIT, normalizeDailyPreviewLimit } from "../utils/rate-limit";
 import { STYLE_KEYS, STYLE_LABELS, type StyleKey } from "../utils/style-keys";
 import {
   effectiveStylePrompts,
@@ -38,8 +38,8 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
   } catch (error) {
     console.error("[settings] Load failed:", error);
     return {
-      dailyLimitLoggedIn: 8,
-      dailyLimitAnonymous: 8,
+      dailyLimitLoggedIn: DEFAULT_DAILY_LIMIT,
+      dailyLimitAnonymous: DEFAULT_DAILY_LIMIT,
       stylePrompts: await effectiveStylePrompts(shop),
     };
   }
@@ -341,7 +341,7 @@ export default function Settings() {
             </s-list-item>
             <s-list-item>Counter resets daily at UTC midnight</s-list-item>
             <s-list-item>Each limit can be any whole number of 1 or more</s-list-item>
-            <s-list-item>A shop with no saved limit uses 8 per day</s-list-item>
+            <s-list-item>A shop with no saved limit uses {DEFAULT_DAILY_LIMIT} per day</s-list-item>
           </s-unordered-list>
         </s-section>
       ) : (

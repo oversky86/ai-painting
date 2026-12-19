@@ -15,6 +15,7 @@ import { createPrivateImageUrl, privateStoragePathFromUrl } from "../utils/supab
 import prisma from "../db.server";
 
 const EMAIL_UNLOCK_REQUIRED = "EMAIL_REQUIRED_FOR_MORE_PREVIEWS";
+const PREVIEW_LIMIT_WITHOUT_EMAIL = 1;
 
 function validEmail(value: unknown): string {
   const email = String(value || "").trim().slice(0, 320);
@@ -68,13 +69,13 @@ export async function action({ request }: ActionFunctionArgs) {
     }
 
     const unlocked = await emailUnlocked(request, visitor_key, contact_email);
-    rateLimit = await checkDailyLimit(request, visitor_key, unlocked ? undefined : 2);
+    rateLimit = await checkDailyLimit(request, visitor_key, unlocked ? undefined : PREVIEW_LIMIT_WITHOUT_EMAIL);
     if (!rateLimit.allowed) {
       if (!unlocked) {
         return withCors(Response.json({
           code: EMAIL_UNLOCK_REQUIRED,
-          error: "Enter your email to keep generating previews today.",
-          limit: 2,
+          error: "Enter your email to keep generating previews.",
+          limit: rateLimit.limit,
           remaining: 0,
         }, { status: 403 }), request);
       }

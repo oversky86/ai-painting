@@ -85,8 +85,8 @@ model ShopStylePrompt {
 model ShopRateLimit {
   id                    Int      @id @default(autoincrement())
   shop                  String   @unique
-  dailyLimitLoggedIn    Int      @default(8)
-  dailyLimitAnonymous   Int      @default(8)
+  dailyLimitLoggedIn    Int      @default(6)
+  dailyLimitAnonymous   Int      @default(6)
   updatedAt             DateTime @updatedAt
 }
 

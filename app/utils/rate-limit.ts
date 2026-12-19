@@ -7,7 +7,7 @@ import { Prisma } from "@prisma/client";
 import prisma from "../db.server";
 import { getCustomerIdFromProxy, getShopFromProxy } from "./app-proxy-verify";
 
-export const DEFAULT_DAILY_LIMIT = 8;
+export const DEFAULT_DAILY_LIMIT = 6;
 export const MAX_SAVED_DAILY_LIMIT = 1_000_000;
 export const DAILY_PREVIEW_LIMIT_ERROR = "DAILY_PREVIEW_LIMIT_REACHED";
 
