@@ -60,8 +60,14 @@ export async function action({ request }: ActionFunctionArgs) {
     results.orderRecordTable = "CREATED";
     await prisma.$executeRawUnsafe(`CREATE TABLE IF NOT EXISTS "ShopStylePrompt" ("id" SERIAL PRIMARY KEY,"shop" TEXT NOT NULL,"styleKey" TEXT NOT NULL,"prompt" TEXT NOT NULL,"updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,CONSTRAINT "ShopStylePrompt_shop_styleKey_key" UNIQUE ("shop","styleKey"))`);
     results.shopStylePromptTable = "CREATED";
-    await prisma.$executeRawUnsafe(`CREATE TABLE IF NOT EXISTS "FlowSession" ("id" TEXT NOT NULL PRIMARY KEY DEFAULT gen_random_uuid()::text,"shop" TEXT NOT NULL,"visitorKey" TEXT NOT NULL,"photoUrl" TEXT,"style" TEXT,"keywords" TEXT,"currentKeywords" TEXT,"versions" JSONB,"versionIndex" INTEGER NOT NULL DEFAULT -1,"jobId" TEXT,"resultUrl" TEXT,"screen" TEXT,"previewPaused" BOOLEAN NOT NULL DEFAULT false,"firstName" TEXT,"email" TEXT,"phone" TEXT,"createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,"updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP)`);
-    await prisma.$executeRawUnsafe(`CREATE UNIQUE INDEX IF NOT EXISTS "FlowSession_shop_visitorKey_key" ON "FlowSession"("shop", "visitorKey")`);
+    await prisma.$executeRawUnsafe(`CREATE TABLE IF NOT EXISTS "FlowSession" ("id" TEXT NOT NULL PRIMARY KEY DEFAULT gen_random_uuid()::text,"shop" TEXT NOT NULL,"visitorKey" TEXT NOT NULL,"status" TEXT NOT NULL DEFAULT 'active',"deletedReason" TEXT,"photoUrl" TEXT,"style" TEXT,"keywords" TEXT,"currentKeywords" TEXT,"versions" JSONB,"versionIndex" INTEGER NOT NULL DEFAULT -1,"jobId" TEXT,"resultUrl" TEXT,"screen" TEXT,"previewPaused" BOOLEAN NOT NULL DEFAULT false,"firstName" TEXT,"email" TEXT,"phone" TEXT,"createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,"updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP)`);
+    await prisma.$executeRawUnsafe(`ALTER TABLE "FlowSession" ADD COLUMN IF NOT EXISTS "status" TEXT, ADD COLUMN IF NOT EXISTS "deletedReason" TEXT`);
+    await prisma.$executeRawUnsafe(`UPDATE "FlowSession" SET "status" = 'active' WHERE "status" IS NULL OR "status" = ''`);
+    await prisma.$executeRawUnsafe(`ALTER TABLE "FlowSession" ALTER COLUMN "status" SET DEFAULT 'active', ALTER COLUMN "status" SET NOT NULL`);
+    await prisma.$executeRawUnsafe(`DROP INDEX IF EXISTS "FlowSession_shop_visitorKey_key"`);
+    await prisma.$executeRawUnsafe(`CREATE UNIQUE INDEX IF NOT EXISTS "FlowSession_shop_visitorKey_active_key" ON "FlowSession"("shop", "visitorKey") WHERE "status" = 'active'`);
+    await prisma.$executeRawUnsafe(`CREATE INDEX IF NOT EXISTS "FlowSession_shop_visitorKey_idx" ON "FlowSession"("shop", "visitorKey")`);
+    await prisma.$executeRawUnsafe(`CREATE INDEX IF NOT EXISTS "FlowSession_status_idx" ON "FlowSession"("status")`);
     await prisma.$executeRawUnsafe(`CREATE INDEX IF NOT EXISTS "FlowSession_updatedAt_idx" ON "FlowSession"("updatedAt")`);
     results.flowSessionTable = "CREATED";
   } catch (e: any) { results.ddlError = `DDL FAILED: ${e.message}`; }

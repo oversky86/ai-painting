@@ -36,8 +36,8 @@ async function emailUnlocked(request: Request, visitorKey: unknown, suppliedEmai
   const shop = getShopFromProxy(request);
   const guestId = String(visitorKey || "").trim().replace(/^guest:/, "").slice(0, 128);
   if (!guestId) return false;
-  const session = await prisma.flowSession.findUnique({
-    where: { shop_visitorKey: { shop, visitorKey: `guest:${guestId}` } },
+  const session = await prisma.flowSession.findFirst({
+    where: { shop, visitorKey: `guest:${guestId}`, status: "active" },
     select: { email: true },
   });
   return Boolean(validEmail(session?.email));

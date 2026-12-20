@@ -107,6 +107,8 @@ model FlowSession {
   id              String   @id @default(cuid())
   shop            String
   visitorKey      String   // "guest:{uuid}" or "customer:{id}"
+  status          String   @default("active")
+  deletedReason   String?
   photoUrl        String?
   style           String?
   keywords        String?
@@ -123,7 +125,8 @@ model FlowSession {
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
 
-  @@unique([shop, visitorKey])
+  @@index([shop, visitorKey])
+  @@index([status])
   @@index([updatedAt])
 }
 

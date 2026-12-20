@@ -28,7 +28,11 @@ export async function loader({ request }: LoaderFunctionArgs) {
 
   try {
     const staleSessions = await prisma.flowSession.findMany({
-      where: { createdAt: { gte: RETENTION_EFFECTIVE_AT }, updatedAt: { lt: abandonedCutoff } },
+      where: {
+        status: "active",
+        createdAt: { gte: RETENTION_EFFECTIVE_AT },
+        updatedAt: { lt: abandonedCutoff },
+      },
       select: { id: true, photoUrl: true, resultUrl: true, versions: true },
     });
     const staleJobs = await prisma.generationJob.findMany({
@@ -63,7 +67,10 @@ export async function loader({ request }: LoaderFunctionArgs) {
     const removableUrls = candidateUrls.filter((url) => !protectedUrls.has(url));
 
     await prisma.$transaction([
-      prisma.flowSession.deleteMany({ where: { id: { in: staleSessions.map((session) => session.id) } } }),
+      prisma.flowSession.updateMany({
+        where: { id: { in: staleSessions.map((session) => session.id) }, status: "active" },
+        data: { status: "deleted", deletedReason: "privacy_cleanup" },
+      }),
       prisma.generationJob.deleteMany({ where: { id: { in: staleJobs.map((job) => job.id) } } }),
     ]);
     const removedObjects = await deleteStoredImages(removableUrls);

@@ -38,8 +38,8 @@ export const action = async ({ request }: ActionFunctionArgs) => {
   if (!shop || !customerId) return json({ ok: true, cached: false });
 
   try {
-    const row = await prisma.flowSession.findUnique({
-      where: { shop_visitorKey: { shop, visitorKey: `customer:${customerId}` } },
+    const row = await prisma.flowSession.findFirst({
+      where: { shop, visitorKey: `customer:${customerId}`, status: "active" },
     });
     const fresh = !!row && Date.now() - row.updatedAt.getTime() <= TTL_MS;
     return json({ ok: true, cached: fresh && !!row?.photoUrl });
