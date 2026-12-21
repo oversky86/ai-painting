@@ -1,4 +1,5 @@
 import type { ActionFunctionArgs, LoaderFunctionArgs } from "react-router";
+import { Prisma } from "@prisma/client";
 import prisma from "../db.server";
 import { withCors, handleCorsPreflight } from "../utils/cors.server";
 import {
@@ -8,6 +9,10 @@ import {
 } from "../utils/app-proxy-verify";
 
 const TTL_MS = 30 * 24 * 60 * 60 * 1000;
+const STATUS_ACTIVE = "active";
+const STATUS_DELETED = "deleted";
+const CLEAR_REASONS = new Set(["add_to_cart", "checkout"]);
+const ROTATE_REASONS = new Set(["back_upload", "edit_photo"]);
 
 type SessionPayload = {
   photoUrl?: string | null;
@@ -26,7 +31,23 @@ type SessionPayload = {
   visitor_key?: string | null;
   migrate_from?: string | null;
   clear?: boolean | null;
+  rotate?: boolean | null;
+  deletedReason?: string | null;
 };
+
+function normalizeClearReason(value: unknown): string | null {
+  const reason = String(value || "").trim();
+  return CLEAR_REASONS.has(reason) ? reason : null;
+}
+
+function normalizeRotateReason(value: unknown): string {
+  const reason = String(value || "").trim();
+  return ROTATE_REASONS.has(reason) ? reason : "edit_photo";
+}
+
+function isUniqueViolation(error: unknown): boolean {
+  return error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002";
+}
 
 function visitorKeyFromRequest(request: Request, body?: SessionPayload): string {
   const customerId = getCustomerIdFromProxy(request);
@@ -85,8 +106,8 @@ export async function loader({ request }: LoaderFunctionArgs) {
   }
 
   try {
-    const row = await prisma.flowSession.findUnique({
-      where: { shop_visitorKey: { shop, visitorKey } },
+    const row = await prisma.flowSession.findFirst({
+      where: { shop, visitorKey, status: STATUS_ACTIVE },
     });
     if (!row) return withCors(Response.json({}), request);
     return withCors(Response.json(serializeSession(row)), request);
@@ -127,9 +148,11 @@ export async function action({ request }: ActionFunctionArgs) {
     if (migrateFrom) {
       keys.push(migrateFrom.startsWith("guest:") ? migrateFrom : `guest:${migrateFrom}`);
     }
+    const deletedReason = normalizeClearReason(body.deletedReason);
     try {
-      await prisma.flowSession.deleteMany({
-        where: { shop, visitorKey: { in: keys } },
+      await prisma.flowSession.updateMany({
+        where: { shop, visitorKey: { in: keys }, status: STATUS_ACTIVE },
+        data: { status: STATUS_DELETED, deletedReason },
       });
       return withCors(Response.json({ ok: true }), request);
     } catch (error) {
@@ -154,43 +177,99 @@ export async function action({ request }: ActionFunctionArgs) {
     phone: body.phone || null,
   };
 
+  const isRotate = body.rotate === true;
+  const rotateReason = normalizeRotateReason(body.deletedReason);
+  const migrateFrom = String(body.migrate_from || "").trim();
+
   try {
-    const migrateFrom = String(body.migrate_from || "").trim();
-    if (visitorKey.startsWith("customer:") && migrateFrom) {
-      const guestKey = migrateFrom.startsWith("guest:") ? migrateFrom : `guest:${migrateFrom}`;
-      const guestRow = await prisma.flowSession.findUnique({
-        where: { shop_visitorKey: { shop, visitorKey: guestKey } },
-      });
-      if (guestRow) {
-        await prisma.flowSession.delete({ where: { id: guestRow.id } }).catch(() => {});
-        if (!data.photoUrl && guestRow.photoUrl) {
-          Object.assign(data, {
-            photoUrl: guestRow.photoUrl,
-            style: guestRow.style,
-            keywords: guestRow.keywords,
-            currentKeywords: guestRow.currentKeywords,
-            versions: guestRow.versions,
-            versionIndex: guestRow.versionIndex,
-            jobId: guestRow.jobId,
-            resultUrl: guestRow.resultUrl,
-            screen: guestRow.screen,
-            previewPaused: guestRow.previewPaused,
-            firstName: data.firstName || guestRow.firstName,
-            email: data.email || guestRow.email,
-            phone: data.phone || guestRow.phone,
+    const row = await prisma.$transaction(async (tx) => {
+      if (visitorKey.startsWith("customer:") && migrateFrom) {
+        const guestKey = migrateFrom.startsWith("guest:") ? migrateFrom : `guest:${migrateFrom}`;
+        const guestRow = await tx.flowSession.findFirst({
+          where: { shop, visitorKey: guestKey, status: STATUS_ACTIVE },
+        });
+        if (guestRow) {
+          await tx.flowSession.updateMany({
+            where: { id: guestRow.id, status: STATUS_ACTIVE },
+            data: { status: STATUS_DELETED, deletedReason: "guest_merge" },
           });
+          if (!isRotate && !data.photoUrl && guestRow.photoUrl) {
+            Object.assign(data, {
+              photoUrl: guestRow.photoUrl,
+              style: guestRow.style,
+              keywords: guestRow.keywords,
+              currentKeywords: guestRow.currentKeywords,
+              versions: guestRow.versions,
+              versionIndex: guestRow.versionIndex,
+              jobId: guestRow.jobId,
+              resultUrl: guestRow.resultUrl,
+              screen: guestRow.screen,
+              previewPaused: guestRow.previewPaused,
+              firstName: data.firstName || guestRow.firstName,
+              email: data.email || guestRow.email,
+              phone: data.phone || guestRow.phone,
+            });
+          }
         }
       }
-    }
 
-    const row = await prisma.flowSession.upsert({
-      where: { shop_visitorKey: { shop, visitorKey } },
-      create: { shop, visitorKey, ...data },
-      update: data,
+      if (isRotate) {
+        await tx.flowSession.updateMany({
+          where: { shop, visitorKey, status: STATUS_ACTIVE },
+          data: { status: STATUS_DELETED, deletedReason: rotateReason },
+        });
+        return tx.flowSession.create({
+          data: { shop, visitorKey, status: STATUS_ACTIVE, deletedReason: null, ...data },
+        });
+      }
+
+      const existing = await tx.flowSession.findFirst({
+        where: { shop, visitorKey, status: STATUS_ACTIVE },
+      });
+
+      if (existing) {
+        if (existing.photoUrl && data.photoUrl && existing.photoUrl !== data.photoUrl) {
+          await tx.flowSession.updateMany({
+            where: { shop, visitorKey, status: STATUS_ACTIVE },
+            data: { status: STATUS_DELETED, deletedReason: "edit_photo" },
+          });
+          return tx.flowSession.create({
+            data: { shop, visitorKey, status: STATUS_ACTIVE, deletedReason: null, ...data },
+          });
+        }
+        return tx.flowSession.update({
+          where: { id: existing.id },
+          data: { ...data, status: STATUS_ACTIVE, deletedReason: null },
+        });
+      }
+
+      await tx.flowSession.updateMany({
+        where: { shop, visitorKey, status: STATUS_ACTIVE },
+        data: { status: STATUS_DELETED },
+      });
+      return tx.flowSession.create({
+        data: { shop, visitorKey, status: STATUS_ACTIVE, deletedReason: null, ...data },
+      });
     });
 
     return withCors(Response.json(serializeSession(row)), request);
   } catch (error) {
+    if (!isRotate && isUniqueViolation(error)) {
+      try {
+        const existing = await prisma.flowSession.findFirst({
+          where: { shop, visitorKey, status: STATUS_ACTIVE },
+        });
+        if (existing) {
+          const updated = await prisma.flowSession.update({
+            where: { id: existing.id },
+            data: { ...data, status: STATUS_ACTIVE, deletedReason: null },
+          });
+          return withCors(Response.json(serializeSession(updated)), request);
+        }
+      } catch (retryError) {
+        console.error("[flow-session] PUT retry failed:", retryError);
+      }
+    }
     console.error("[flow-session] PUT failed:", error);
     return withCors(
       Response.json({ error: "Failed to save session" }, { status: 503 }),

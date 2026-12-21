@@ -4,6 +4,7 @@ import { normalizeOrderGid } from "../utils/hmac-auth.server";
 import {
   adminForOrderLink,
   loadOrderLinkSnapshot,
+  orderLinkExp,
   orderLinkUrl,
   verifyShopifyFlowHmac,
 } from "../utils/order-link.server";
@@ -64,7 +65,7 @@ export const action = async ({ request }: ActionFunctionArgs) => {
       orderId: loaded.snapshot.id,
       customerId: loaded.snapshot.customerId,
       version: loaded.version,
-      exp: Math.floor(Date.now() / 1000) + 7 * 24 * 60 * 60,
+      exp: orderLinkExp(),
     });
     return json({ return_value: { review_url: reviewUrl } });
   } catch (err) {
