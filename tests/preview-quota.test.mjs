@@ -6,10 +6,10 @@ const email = 'saved@example.test';
 const verified = { contact_email: email };
 
 test('first preview accepts a blank prompt; second requires a valid email and keeps the first usage', async t => {
-  const api = await previewApi(t);
-  const first = await api.generate({ keywords: '' });
+  const api = await previewApi(t, { styleOverrides: { realism: 'Use soft brushstrokes.' } });
+  const first = await api.generate({ style: 'realism', keywords: '' });
   assert.equal(first.status, 200);
-  assert.equal(api.jobs[0].prompt, '');
+  assert.equal(api.jobs[0].prompt, 'Use soft brushstrokes.');
   const blocked = await api.generate({ contact_email: 'invalid' });
   assert.equal(blocked.status, 403);
   assert.equal((await blocked.json()).code, 'EMAIL_REQUIRED_FOR_MORE_PREVIEWS');
@@ -17,6 +17,42 @@ test('first preview accepts a blank prompt; second requires a valid email and ke
   const unlocked = await api.generate(verified);
   assert.equal(unlocked.status, 200);
   assert.equal((await unlocked.json()).remaining, 4);
+});
+
+test('first previews append the selected style to buyer instructions with one period', async t => {
+  const api = await previewApi(t, { styleOverrides: { classic: 'Use warm lighting.' } });
+  for (const keywords of ['Lighten the sky', 'Lighten the sky. ']) {
+    const response = await api.generate({ ...verified, style: 'classic', keywords });
+    assert.equal(response.status, 200);
+    assert.equal(api.jobs.at(-1).prompt, 'Lighten the sky. Use warm lighting.');
+    assert.equal(api.jobs.at(-1).resultUrl, 'source.jpg');
+  }
+});
+
+test('a revision uses the prior painting and only the short style instruction', async t => {
+  const previous = 'https://store.example.test/previous';
+  const api = await previewApi(t, {
+    privateImages: new Map([[previous, 'paintings/test/prior.jpg']]),
+    styleOverrides: { classic: 'Use warm lighting.' }
+  });
+  const response = await api.generate({ ...verified, style: 'classic',
+    source_preview_url: previous, keywords: 'Lighten the sky' });
+  assert.equal(response.status, 200);
+  assert.equal(api.jobs[0].resultUrl, previous);
+  assert.equal(api.jobs[0].prompt, 'Lighten the sky. Keep the existing oil painting style');
+});
+
+test('a prior painting from another shop falls back to the original photo and full style', async t => {
+  const previous = 'https://store.example.test/other';
+  const api = await previewApi(t, {
+    privateImages: new Map([[previous, 'paintings/other/prior.jpg']]),
+    styleOverrides: { classic: 'Use warm lighting.' }
+  });
+  const response = await api.generate({ ...verified, style: 'classic',
+    source_preview_url: previous, keywords: 'Lighten the sky' });
+  assert.equal(response.status, 200);
+  assert.equal(api.jobs[0].resultUrl, 'source.jpg');
+  assert.equal(api.jobs[0].prompt, 'Lighten the sky. Use warm lighting.');
 });
 
 test('six previews per day, seventh rejected with UTC reset time, new allowance at midnight', async t => {

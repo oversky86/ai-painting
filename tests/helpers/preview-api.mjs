@@ -5,7 +5,9 @@ import { DatabaseSync } from 'node:sqlite';
 
 // Run the application modules unchanged. Only external services, request identity,
 // time and the Prisma transport are replaced. No installed app dependencies needed.
-export async function previewApi(t, { settings = null, savedEmail = '', failFirst = false } = {}) {
+export async function previewApi(t, {
+  settings = null, savedEmail = '', failFirst = false, styleOverrides = {}, privateImages = new Map()
+} = {}) {
   let now = Date.parse('2026-12-31T23:59:59Z');
   class Clock extends Date {
     constructor(...args) { super(...(args.length ? args : [now])); }
@@ -44,9 +46,8 @@ export async function previewApi(t, { settings = null, savedEmail = '', failFirs
       verifyAppProxySignature: () => true
     },
     '../utils/cors.server': { withCors: response => response, handleCorsPreflight: () => null },
-    '../utils/supabase.server': { privateStoragePathFromUrl: () => '', createPrivateImageUrl: () => '' },
-    '../utils/prompts.server': { buildGenerationPrompt: (_, prompt) => prompt },
-    '../utils/style-prompts.server': { loadStylePromptOverrides: async () => ({}) },
+    '../utils/supabase.server': { privateStoragePathFromUrl: url => privateImages.get(url), createPrivateImageUrl: () => '' },
+    '../utils/style-prompts.server': { loadStylePromptOverrides: async () => styleOverrides },
     '../utils/job-store.server': { createJob: async job => {
       if (failFirst) { failFirst = false; throw Error('Job unavailable'); }
       jobs.push(job);
@@ -58,9 +59,13 @@ export async function previewApi(t, { settings = null, savedEmail = '', failFirs
     return new vm.SourceTextModule(stripTypeScriptTypes(fs.readFileSync(path, 'utf8')), { identifier: path, context });
   }
   const quota = source('app/utils/rate-limit.ts');
+  const prompts = source('app/utils/prompts.server.ts');
+  const styleKeys = source('app/utils/style-keys.ts');
   const route = source('app/routes/api.generate-preview.tsx');
   await route.link(name => {
     if (name === '../utils/rate-limit') return quota;
+    if (name === '../utils/prompts.server') return prompts;
+    if (name === './style-keys') return styleKeys;
     const values = mocks[name];
     if (!values) throw Error('Unexpected preview dependency: ' + name);
     return new vm.SyntheticModule(Object.keys(values), function () {
