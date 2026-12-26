@@ -1,7 +1,7 @@
 import type { ActionFunctionArgs, LoaderFunctionArgs } from "react-router";
 import { nanoid } from "nanoid";
 import { createJob } from "../utils/job-store.server";
-import { buildGenerationPrompt } from "../utils/prompts.server";
+import { buildGenerationPrompt, buildRevisionPrompt } from "../utils/prompts.server";
 import { loadStylePromptOverrides } from "../utils/style-prompts.server";
 import { withCors, handleCorsPreflight } from "../utils/cors.server";
 import { verifyAppProxySignature, getShopFromProxy, getCustomerIdFromProxy } from "../utils/app-proxy-verify";
@@ -110,12 +110,15 @@ export async function action({ request }: ActionFunctionArgs) {
     const shop = getShopFromProxy(request);
     const jobId = nanoid();
     const userPrompt = typeof keywords === "string" ? keywords : "";
-    const prompt = buildGenerationPrompt(
-      style,
-      userPrompt,
-      await loadStylePromptOverrides(shop),
-    );
-    const inputUrl = previousPaintingUrl(source_preview_url, shop) || photo_url;
+    const previousUrl = previousPaintingUrl(source_preview_url, shop);
+    const inputUrl = previousUrl || photo_url;
+    const prompt = previousUrl
+      ? buildRevisionPrompt(userPrompt)
+      : buildGenerationPrompt(
+          style,
+          userPrompt,
+          await loadStylePromptOverrides(shop),
+        );
 
     // Real Replicate mode: create prediction + async polling via job-status
     if (generate) {

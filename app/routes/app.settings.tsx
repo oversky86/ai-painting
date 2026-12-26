@@ -255,7 +255,7 @@ export default function Settings() {
           <s-section heading="Style system prompt">
             <s-paragraph>
               Each style has a system prompt. Words the buyer enters are placed first,
-              then this prompt. If the buyer leaves the field empty, only the system
+              then an English period, then this prompt. If the buyer leaves the field empty, only the system
               prompt is sent. Clear a box and save to restore its default.
             </s-paragraph>
             <s-stack direction="block" gap="base">
@@ -347,7 +347,7 @@ export default function Settings() {
       ) : (
         <s-section slot="aside" heading="How prompts are sent">
           <s-paragraph>
-            The buyer&apos;s words go first. The system prompt for the selected style follows.
+            The buyer&apos;s words go first, then an English period, then the system prompt for the selected style.
             An empty buyer field sends only the system prompt.
           </s-paragraph>
           <s-unordered-list>

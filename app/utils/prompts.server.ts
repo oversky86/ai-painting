@@ -42,8 +42,8 @@ export function isStyleKey(value: string): value is StyleKey {
 }
 
 /**
- * Buyer words come first. The style system prompt is appended after them.
- * With no buyer words, only the system prompt is sent.
+ * Buyer words come first. The style system prompt is appended after them,
+ * separated by an English period. With no buyer words, only the system prompt is sent.
  */
 export function composeGenerationPrompt(
   userPrompt: string | null | undefined,
@@ -51,7 +51,10 @@ export function composeGenerationPrompt(
 ): string {
   const user = (userPrompt || "").trim();
   const system = systemPrompt.trim();
-  if (user && system) return `${user}\n\n${system}`;
+  if (user && system) {
+    const separator = user.endsWith(".") ? " " : ". ";
+    return `${user}${separator}${system}`;
+  }
   return user || system;
 }
 
@@ -70,4 +73,15 @@ export function buildGenerationPrompt(
   overrides?: Partial<Record<StyleKey, string>> | null,
 ): string {
   return composeGenerationPrompt(userPrompt, resolveSystemPrompt(style, overrides));
+}
+
+/** Short style lock for later edits of an already generated painting. */
+export const REVISION_STYLE_ANCHOR = "Keep the existing oil painting style";
+
+/**
+ * Later previews edit the previous painting. Send the buyer's change plus a
+ * short style lock, and leave out the full style system prompt.
+ */
+export function buildRevisionPrompt(userPrompt: string | null | undefined): string {
+  return composeGenerationPrompt(userPrompt, REVISION_STYLE_ANCHOR);
 }
